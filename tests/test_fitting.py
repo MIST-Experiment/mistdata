@@ -168,3 +168,46 @@ def test_fitdpss_fc_sign_convention():
         rms[fc] = np.sqrt(np.mean(np.abs(fit.residuals) ** 2))
     assert rms[-tau] < 1e-3
     assert rms[tau] > 0.5
+
+
+def _fourier_fit():
+    from mistdata.fitting import FitFourier
+
+    x = np.linspace(50e6, 100e6, 201)
+    rng = np.random.default_rng(0)
+    y = np.cos(2 * np.pi * (x - 50e6) / 50e6) + 0.1 * rng.normal(size=x.size)
+    fit = FitFourier(x, y, 4)
+    fit.fit()
+    return x, fit
+
+
+def test_fitfourier_predict_on_fit_grid():
+    x, fit = _fourier_fit()
+    assert_allclose(fit.predict(x), fit.yhat, rtol=0, atol=1e-12)
+
+
+def test_fitfourier_predict_off_grid_uses_fit_normalisation():
+    x, fit = _fourier_fit()
+    sub = x[40:120]
+    assert_allclose(fit.predict(sub), fit.yhat[40:120], rtol=0, atol=1e-12)
+    # finer grid containing the fit points
+    fine = np.linspace(x[0], x[-1], 2 * x.size - 1)
+    assert_allclose(fit.predict(fine)[::2], fit.yhat, rtol=0, atol=1e-12)
+    # wider grid containing the fit points
+    wide = np.concatenate([x[0] - 5e6 * np.arange(5, 0, -1) / 5, x,
+                           x[-1] + 5e6 * np.arange(1, 6) / 5])
+    assert_allclose(fit.predict(wide)[5:-5], fit.yhat, rtol=0, atol=1e-12)
+
+
+def test_fitfourier_old_behaviour_differed():
+    # the old code normalised by the evaluation grid's bandwidth
+    x, fit = _fourier_fit()
+    sub = x[40:120]
+    xn = 2 * np.pi * sub / (sub[-1] - sub[0])
+    A = np.empty((sub.size, 2 * fit.nterms + 1))
+    A[:, 0] = 1
+    for i in range(fit.nterms):
+        A[:, 2 * i + 1] = np.cos((i + 1) * xn)
+        A[:, 2 * i + 2] = np.sin((i + 1) * xn)
+    old = A @ fit.popt
+    assert np.max(np.abs(old - fit.yhat[40:120])) > 1e-3

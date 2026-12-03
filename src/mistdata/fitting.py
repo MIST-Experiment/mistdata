@@ -272,8 +272,11 @@ class FitFourier(Fit):
             Normalize the frequency channels by 2*pi / bandwidth.
 
         """
-        super().__init__(x, y, nterms, sigma=sigma)
+        # set before the base class builds the design matrix
         self.normalize = normalize
+        x_fit = np.asarray(x)
+        self.bandwidth = x_fit[-1] - x_fit[0]
+        super().__init__(x, y, nterms, sigma=sigma)
 
     def design_matrix(self, x=None):
         """
@@ -291,10 +294,15 @@ class FitFourier(Fit):
         A : ndarray
             The design matrix. Shape is (x.size, 2*nterms+1).
 
-        """
+        Notes
+        -----
+        The normalization uses the bandwidth of the fit grid, so the basis
+        functions are the same whatever grid they are evaluated on.
 
+        """
+        x = np.asarray(self.x if x is None else x)
         if self.normalize:
-            x = 2 * np.pi * x / (x[-1] - x[0])
+            x = 2 * np.pi * x / self.bandwidth
         A = np.empty((x.size, 2 * self.nterms + 1))
         A[:, 0] = 1
         for i in range(self.nterms):
